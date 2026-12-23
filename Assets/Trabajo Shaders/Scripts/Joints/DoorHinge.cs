@@ -22,6 +22,9 @@ public class DoorHinge : MonoBehaviour
     [Tooltip("Se desbloquea cuando el GameManager marque el texto como revelado.")]
     [SerializeField] private bool unlockOnTextRevealed = false;
 
+    [Header("Seguridad")]
+    [SerializeField] private float maxDisplacement = 0.15f;
+
     public bool IsOpen { get; private set; }
     public bool IsLocked { get; private set; }
     public bool HasBeenOpened { get; private set; }
@@ -36,16 +39,37 @@ public class DoorHinge : MonoBehaviour
 
     private HingeJoint joint;
     private Rigidbody body;
+    private Vector3 startPosition;
+    private Quaternion startRotation;
 
     private void Awake()
     {
         joint = GetComponent<HingeJoint>();
         body = GetComponent<Rigidbody>();
 
+        startPosition = transform.position;
+        startRotation = transform.rotation;
+
+        body.isKinematic = false;
+        body.useGravity = false;                       // eje vertical: la gravedad sobra
+        body.constraints = RigidbodyConstraints.None;  // sin congelar ejes
         body.mass = mass;
+        body.linearDamping = 2f;
         body.angularDamping = angularDamping;
+        body.maxAngularVelocity = 6f;
+        body.maxDepenetrationVelocity = 1f;
+        body.solverIterations = 12;
+        body.solverVelocityIterations = 4;
         body.interpolation = RigidbodyInterpolation.Interpolate;
         body.collisionDetectionMode = CollisionDetectionMode.Continuous;
+
+        joint.connectedBody = null;
+        joint.anchor = Vector3.zero;
+        joint.axis = Vector3.up;
+        joint.autoConfigureConnectedAnchor = true;
+        joint.breakForce = Mathf.Infinity;
+        joint.breakTorque = Mathf.Infinity;
+        joint.enableCollision = false;
 
         IsLocked = startLocked;
         ApplyLimits();
@@ -65,6 +89,22 @@ public class DoorHinge : MonoBehaviour
     {
         if (GameManager.Instance != null)
             GameManager.Instance.TextRevealed -= Unlock;
+    }
+
+    private void FixedUpdate()
+    {
+        Vector3 p = body.position;
+        bool broken = float.IsNaN(p.x) || float.IsNaN(p.y) || float.IsNaN(p.z)
+                      || (p - startPosition).sqrMagnitude > maxDisplacement * maxDisplacement
+                      || Mathf.Abs(joint.angle) > maxOpenAngle + 15f;
+
+        if (!broken) return;
+
+        Debug.LogWarning("[Puerta] salió de su sitio: restaurada.");
+        body.linearVelocity = Vector3.zero;
+        body.angularVelocity = Vector3.zero;
+        body.position = startPosition;
+        body.rotation = startRotation;
     }
 
     private void Update()
